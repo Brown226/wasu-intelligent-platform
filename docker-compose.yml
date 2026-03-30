@@ -1,0 +1,259 @@
+version: '3.9'
+
+services:
+  # PostgreSQL 数据库
+  postgres:
+    image: postgres_with_data:latest
+    pull_policy: never
+    container_name: assistant_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_DB: ${POSTGRES_DB:-assistant_db}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./database/postgres-entrypoint-override.sh:/docker-entrypoint-initdb.d/override.sh:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+
+  # 后端服务 (集成 MarkItDown)
+  backend:
+    image: assistant-backend:latest
+    pull_policy: never
+    container_name: assistant_backend
+    environment:
+      NODE_ENV: production
+      PORT: ${BACKEND_PORT:-3005}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-assistant_db}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      API_KEY_SECRET: ${API_KEY_SECRET:-your-api-key-secret-change-in-production}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password}
+      TZ: Asia/Shanghai
+      # MarkItDown 配置
+      MARKITDOWN_ENABLED: "true"
+      PYTHON_PATH: /usr/bin/python3
+      VENV_PATH: /opt/venv
+      MARKITDOWN_TEMP_DIR: /tmp/markitdown
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-3005}:3005"
+    volumes:
+      - upload_temp:/tmp/chat-uploads
+      - markitdown_temp:/tmp/markitdown
+      - ./logs/backend:/app/logs
+      # 如果需要本地 MarkItDown 包，可以挂载
+      # - ./backend/markitdown:/app/markitdown:ro
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3005/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 4G
+        reservations:
+          cpus: '2'
+          memory: 2G
+
+  # 前端服务
+  frontend:
+    image: assistant-frontend:latest
+    pull_policy: never
+    container_name: assistant_frontend
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Redis (用于缓存和会话管理)
+  redis:
+    image: redis:7-alpine
+    pull_policy: never
+    container_name: assistant_redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_password} --maxmemory 512mb --maxmemory-policy allkeys-lru
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - redis_data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # MaxKB (可选，内网 AI 平台)
+  maxkb:
+    image: maxkb/maxkb:v0.12.0
+    container_name: maxkb_server
+    environment:
+      MAXKB_DB_TYPE: postgresql
+      MAXKB_DB_HOST: postgres
+      MAXKB_DB_PORT: 5432
+      MAXKB_DB_NAME: maxkb_db
+      MAXKB_DB_USER: ${POSTGRES_USER:-postgres}
+      MAXKB_DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      MAXKB_SECRET_KEY: ${MAXKB_SECRET_KEY:-your-maxkb-secret-key}
+      TZ: Asia/Shanghai
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${MAXKB_PORT:-8080}:8080"
+    volumes:
+      - maxkb_data:/app/data
+    networks:
+      - app_network
+    restart: unless-stopped
+    profiles:
+      - ai_platform
+
+  # Dify API (可选，内网 AI 平台)
+  dify_api:
+    image: langgenius/dify-api:0.6.0
+    container_name: dify_api
+    environment:
+      MODE: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@postgres:5432/dify_db?sslmode=disable
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password}
+      SECRET_KEY: ${DIFY_SECRET_KEY:-your-dify-secret-key}
+      TZ: Asia/Shanghai
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${DIFY_API_PORT:-5001}:5001"
+    volumes:
+      - dify_api_data:/app/api/storage
+    networks:
+      - app_network
+    restart: unless-stopped
+    profiles:
+      - ai_platform
+
+  # Dify Web (可选，Dify 管理界面)
+  dify_web:
+    image: langgenius/dify-web:0.6.0
+    container_name: dify_web
+    environment:
+      CONSOLE_API_URL: http://${DIFY_API_HOST:-localhost}:${DIFY_API_PORT:-5001}
+      APP_API_URL: http://${DIFY_API_HOST:-localhost}:${DIFY_API_PORT:-5001}
+      TZ: Asia/Shanghai
+    depends_on:
+      - dify_api
+    ports:
+      - "${DIFY_WEB_PORT:-3000}:3000"
+    networks:
+      - app_network
+    restart: unless-stopped
+    profiles:
+      - ai_platform
+
+  # RagFlow (可选，内网 AI 平台)
+  ragflow:
+    image: infiniflow/ragflow:0.9.0
+    container_name: ragflow_server
+    environment:
+      RAGFLOW_DB_HOST: postgres
+      RAGFLOW_DB_PORT: 5432
+      RAGFLOW_DB_NAME: ragflow_db
+      RAGFLOW_DB_USER: ${POSTGRES_USER:-postgres}
+      RAGFLOW_DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      RAGFLOW_REDIS_HOST: redis
+      RAGFLOW_REDIS_PORT: 6379
+      RAGFLOW_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password}
+      TZ: Asia/Shanghai
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${RAGFLOW_PORT:-9380}:9380"
+    volumes:
+      - ragflow_data:/app/data
+    networks:
+      - app_network
+    restart: unless-stopped
+    profiles:
+      - ai_platform
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  maxkb_data:
+    driver: local
+  dify_api_data:
+    driver: local
+  ragflow_data:
+    driver: local
+  upload_temp:
+    driver: local
+  markitdown_temp:
+    driver: local
+
+networks:
+  app_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16

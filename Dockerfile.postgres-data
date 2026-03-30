@@ -1,0 +1,30 @@
+FROM postgres:15-alpine
+
+COPY database/init/00-complete-init.sql /docker-entrypoint-initdb.d/00-complete-init.sql
+COPY complete_data_export.sql /tmp/complete_data_export.sql
+
+RUN chmod 644 /docker-entrypoint-initdb.d/00-complete-init.sql
+
+ENV POSTGRES_USER=postgres
+ENV POSTGRES_PASSWORD=123456
+ENV POSTGRES_DB=assistant_db
+
+RUN su - postgres -c "initdb -D /var/lib/postgresql/data --auth=trust" && \
+    echo "host all all 0.0.0.0/0 md5" >> /var/lib/postgresql/data/pg_hba.conf && \
+    echo "listen_addresses='*'" >> /var/lib/postgresql/data/postgresql.conf
+
+RUN su - postgres -c "pg_ctl -D /var/lib/postgresql/data -l /var/lib/postgresql/logfile start" && \
+    sleep 5 && \
+    su - postgres -c "psql -c \"CREATE DATABASE assistant_db;\"" && \
+    su - postgres -c "psql -d assistant_db -f /docker-entrypoint-initdb.d/00-complete-init.sql" && \
+    su - postgres -c "psql -d assistant_db -f /tmp/complete_data_export.sql" && \
+    su - postgres -c "pg_ctl -D /var/lib/postgresql/data stop" && \
+    rm /var/lib/postgresql/logfile
+
+RUN rm -f /docker-entrypoint-initdb.d/00-complete-init.sql /tmp/complete_data_export.sql
+
+VOLUME ["/var/lib/postgresql/data"]
+
+EXPOSE 5432
+
+CMD ["postgres"]
