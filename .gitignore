@@ -49,6 +49,10 @@ coverage/
 .DS_Store
 Thumbs.db
 
+# Docker 离线镜像文件（太大）
+*.tar
+*.tar.gz
+
 # Trae IDE
 .trae/
 
