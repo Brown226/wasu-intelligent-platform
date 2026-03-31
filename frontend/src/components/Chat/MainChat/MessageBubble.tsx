@@ -733,4 +733,4 @@ const MessageBubble: React.FC<MessageBubbleProps> = ({ message, fontSize, onRead
   );
 };
 
-export default MessageBubble;
+export { MessageBubble as default };

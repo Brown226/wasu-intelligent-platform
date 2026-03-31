@@ -420,9 +420,9 @@ export async function sendMessageStream(payload: {
     }
     
     payload.onComplete({ conversation_id: conversationId, message_id: messageId })
-  } catch (error) {
-    // 检查是否是中止操作
-    if (error instanceof Error && error.name === 'AbortError') {
+  } catch (error: any) {
+    // 检查是否是中止操作 - ERR_ABORTED 是 Fetch API 取消请求时的错误
+    if (error?.name === 'AbortError' || error?.message?.includes('ERR_ABORTED') || error?.message?.includes('aborted')) {
       console.log('请求已中止');
       return;
     }
@@ -760,32 +760,17 @@ export async function convertFileToMarkdown(
 
   while (retryCount <= maxRetries) {
     try {
-      // 检查是否需要分片上传（文件大于 10MB）
-      const chunkSize = 1 * 1024 * 1024 // 1MB
-      const useChunkUpload = file.size > 10 * 1024 * 1024 // 10MB
-
-      let uploadResult: any
-
-      if (useChunkUpload) {
-        // 分片上传
-        uploadResult = await uploadFileInChunks(file, {
-          chunkSize,
-          onProgress: (progress) => {
-            if (onProgress) {
-              onProgress({
-                task_id: progress.fileId,
-                progress: progress.progress * 0.5, // 上传阶段占 50%
-                status: 'processing',
-                message: `上传中：${progress.currentChunk}/${progress.totalChunks}`
-              })
-            }
-          },
-          signal
-        })
-      } else {
-        // 普通上传
-        uploadResult = await uploadFileForConversion(file, signal)
+      if (file.size > 50 * 1024 * 1024) {
+        throw createConversionError(
+          ConversionErrorType.UNKNOWN_ERROR,
+          '文件大小超过 50MB 限制',
+          null,
+          retryCount,
+          false
+        )
       }
+
+      const uploadResult: any = await uploadFileForConversion(file, signal)
 
       // 获取任务 ID
       const taskId = uploadResult.task_id || uploadResult.taskId
@@ -960,13 +945,35 @@ async function uploadFileForConversion(file: File, signal?: AbortSignal): Promis
 
   if (!response.ok) {
     const text = await response.text()
-    let error: any
+    let errorPayload: any
     try {
-      error = JSON.parse(text)
+      errorPayload = JSON.parse(text)
     } catch {
-      error = { message: text, status: response.status }
+      errorPayload = { message: text }
     }
-    throw error
+    const message =
+      errorPayload?.error?.message ||
+      errorPayload?.message ||
+      text ||
+      `请求失败（${response.status}）`
+    const lowerMessage = String(message).toLowerCase()
+    let type = ConversionErrorType.UNKNOWN_ERROR
+    if (response.status >= 500) {
+      type = ConversionErrorType.SERVER_ERROR
+    } else if (lowerMessage.includes('unsupported') || lowerMessage.includes('format') || lowerMessage.includes('不支持')) {
+      type = ConversionErrorType.UNSUPPORTED_FORMAT
+    } else if (lowerMessage.includes('timeout') || lowerMessage.includes('超时')) {
+      type = ConversionErrorType.TIMEOUT
+    }
+    const conversionError = createConversionError(
+      type,
+      message,
+      errorPayload,
+      0,
+      response.status >= 500
+    ) as ConversionError & { status: number }
+    conversionError.status = response.status
+    throw conversionError
   }
 
   const result = await response.json()

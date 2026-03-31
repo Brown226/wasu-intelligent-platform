@@ -420,7 +420,7 @@ const ToolManager: React.FC = () => {
                   value={formData.api_url}
                   onChange={(e) => setFormData({ ...formData, api_url: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="例如: http://localhost:8000"
+                  placeholder="例如: http://服务器IP:8090"
                 />
               </div>
               <div>

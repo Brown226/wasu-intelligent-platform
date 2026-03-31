@@ -125,6 +125,8 @@ const SecondaryAssistantManager: React.FC = () => {
       setEditing(null)
       resetFormData()
       loadData()
+      // 通知数据已更新，首页会刷新
+      window.dispatchEvent(new CustomEvent('permission:refreshed'))
     } catch (error: any) {
       alert(error.message || '操作失败')
     }
@@ -179,6 +181,8 @@ const SecondaryAssistantManager: React.FC = () => {
       await adminService.deleteSecondaryAssistant(deleteTarget)
       setDeleteTarget(null)
       loadData()
+      // 通知数据已更新，首页会刷新
+      window.dispatchEvent(new CustomEvent('permission:refreshed'))
     } catch (error: any) {
       alert(error.message || '删除失败')
     }

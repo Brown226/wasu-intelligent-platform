@@ -84,17 +84,16 @@ app.use(errorHandler)
 const startServer = async () => {
   // 初始化 Redis 缓存
   await initRedis()
-  
-  // 初始化 MarkItDown 服务
+
+  // 初始化 MarkItDown 服务（HTTP 模式，无需预初始化）
   try {
-    const markItDownService = MarkItDownService.getInstance()
-    await markItDownService.initialize()
+    MarkItDownService.getInstance()
     console.log('MarkItDown 服务初始化成功')
   } catch (error) {
     console.error('MarkItDown 服务初始化失败:', error)
     console.warn('文件转换功能可能不可用')
   }
-  
+
   app.listen(PORT, () => {
     console.log(`服务器运行在端口 ${PORT}`)
   })

@@ -7,7 +7,7 @@ const spin = keyframes`
   to { transform: rotate(360deg); }
 `;
 import { useDispatch, useSelector } from 'react-redux'
-import { addConversation, addMessage, setInputValue, setLoading, updateMessage, setCurrentConversation, updateConversation } from '../../../store/Chat/chatSlice'
+import { addConversation, addMessage, setInputValue, setLoading, updateMessage, setCurrentConversation, updateConversation, updateConversationId, deleteConversation } from '../../../store/Chat/chatSlice'
 import { selectInputValue, selectIsLoading, selectCurrentConversation } from '../../../store/Chat/selectors'
 import type { Attachment, Message, Conversation } from '../types'
 import { compressImage, compressFile } from '../../../utils/fileUtils';
@@ -1266,31 +1266,12 @@ const InputArea: React.FC<InputAreaProps> = ({
             }))
           },
           onComplete: (data) => {
-            // 如果服务器返回了新的 conversation_id，更新本地对话和消息
+            // 如果服务器返回了新的 conversation_id，更新本地对话
             if (data.conversation_id && data.conversation_id !== conv.id) {
-              const oldConvId = conv.id;
-              const newConvId = data.conversation_id;
-              // 获取当前消息列表
-              const currentMessages = messagesMap?.[platformConfig?.assistantId]?.[oldConvId] || [];
-              // 删除旧的临时对话（同时会删除关联的消息）
-              dispatch({ type: 'chat/deleteConversation', payload: oldConvId });
-              // 创建新的对话，使用服务器的 ID
-              const updatedConv = {
-                ...conv,
-                id: newConvId,
-              };
-              // 添加新对话
-              dispatch({ type: 'chat/addConversation', payload: updatedConv });
-              // 将消息移到新的对话 ID 下
-              currentMessages.forEach((m: Message) => {
-                dispatch({ type: 'chat/addMessage', payload: { conversationId: newConvId, message: m } });
-              });
-              // 设置为当前对话
-              dispatch(setCurrentConversation(updatedConv));
-            } else {
-              dispatch(updateMessage({ conversationId: conv.id, messageId: assistantMsgId, updates: { status: 'sent' } }))
-              dispatch(updateMessage({ conversationId: conv.id, messageId: msg.id, updates: { status: 'sent' } }))
+              dispatch(updateConversationId({ oldId: conv.id, newId: data.conversation_id }))
             }
+            dispatch(updateMessage({ conversationId: conv.id, messageId: assistantMsgId, updates: { status: 'sent' } }))
+            dispatch(updateMessage({ conversationId: conv.id, messageId: msg.id, updates: { status: 'sent' } }))
             
             // 重置加载状态 - 重要！确保按钮恢复为发送状态
             dispatch(setLoading(false));
@@ -1473,6 +1454,7 @@ const InputArea: React.FC<InputAreaProps> = ({
           
           // 启动进度模拟
           simulateConversionProgress(conversionId);
+          fileReferencesRef.current.set(conversionId, file);
           
           try {
             const { markdown, title } = await convertFileToMarkdown(file);
@@ -1487,9 +1469,6 @@ const InputArea: React.FC<InputAreaProps> = ({
             const fileContent = `**文件内容：${title}**
 
 ${markdown}`;
-            
-            // 保存文件引用以便重试使用
-            fileReferencesRef.current.set(conversionId, file);
             
             setParsedFileInfo(prev => [...prev, {
               id: fileId,

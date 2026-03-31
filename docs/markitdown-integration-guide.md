@@ -283,6 +283,55 @@ pip install markitdown
 - 增加服务器资源（CPU/内存）
 - 实现请求队列
 
+#### 5. Markdown 逆向转换返回 500
+
+**错误**: 前端调用 `/api/chat/reverse-convert` 返回 500
+
+**原因**:
+- 后端转发到 MarkItDown `reverse-convert` 接口时缺少 `output_format` 字段
+- 下游服务会按参数缺失返回错误，最终在控制器层表现为 500
+
+**解决方案**:
+- 确认后端 `MarkItDownService.reverseConvert` 已向 `FormData` 写入 `output_format`
+- 使用 `docx/xlsx/pptx/pdf/html` 等合法格式值
+- 通过后端日志确认下游返回的真实错误信息
+
+#### 6. 文件转换显示 UNKNOWN_ERROR
+
+**错误**: 前端显示 `文件转换失败: {type: UNKNOWN_ERROR, message: 未知错误}`
+
+**原因**:
+- 上传接口失败时抛出的是普通对象而不是标准转换错误对象
+- 前端分片上传路径依赖 `/api/chat/upload/init|chunk|complete`，后端未实现这些路由
+
+**解决方案**:
+- 上传失败统一抛出带 `type/message/status` 的转换错误对象
+- 当前后端仅支持同步 `POST /api/chat/convert-file`，前端应走该路径
+- 文件大小需控制在后端路由限制 `50MB` 以内
+
+#### 7. 文件转换返回 SERVER_ERROR 且提示 404
+
+**错误**: 前端显示 `Request failed with status code 404`
+
+**原因**:
+- 后端 `MarkItDownService.convertStream` 调用了错误的下游路径 `/api/convert`
+- 实际 MarkItDown 服务转换端点为 `/convert`
+
+**解决方案**:
+- 将后端转换调用路径修正为 `${MARKITDOWN_API_URL}/convert`
+- 通过健康检查 `/health` 和一次小文件转换确认服务可用
+
+#### 8. 重试提示“找不到文件引用，无法重试”
+
+**错误**: 点击重试后控制台输出“找不到文件引用，无法重试”
+
+**原因**:
+- 文件引用在转换成功后才写入，首次失败时没有可重试的文件对象
+
+**解决方案**:
+- 在转换请求发起前就保存 `conversionId -> File` 的映射
+- 转换成功或用户清理进度后再释放对应引用
+
 ### 日志查看
 
 后端日志位置：

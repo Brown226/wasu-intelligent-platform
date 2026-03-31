@@ -222,8 +222,9 @@ INSERT INTO departments (code, name, category, display_order) VALUES
 ON CONFLICT (code) DO NOTHING;
 
 -- 插入默认的MarkItDown工具配置
+-- 生产环境：Docker内部使用 markitdown:8000，外部访问使用 服务器IP:8090
 INSERT INTO tools (name, display_name, api_url, description, is_active) VALUES
-('markitdown', 'MarkItDown', 'http://localhost:8000', '将各种格式的文档转换为Markdown格式', true)
+('markitdown', 'MarkItDown', 'http://markitdown:8000', '将各种格式的文档转换为Markdown格式', true)
 ON CONFLICT (name) DO NOTHING;
 
 -- ==============================================

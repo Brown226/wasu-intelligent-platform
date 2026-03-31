@@ -1,4 +1,4 @@
-import { SSEParser, SSEEvent, isGoMemoryAddress } from './SSEParser'
+import { SSEParser, isGoMemoryAddress } from './SSEParser'
 import { ThinkingExtractor } from './ThinkingExtractor'
 
 export interface StreamMessage {
@@ -20,53 +20,61 @@ export class StreamProcessor {
   private messageId = ''
   private fullText = ''
 
-  constructor(options: StreamProcessorOptions = {}) {
+  constructor(_options: StreamProcessorOptions = {}) {
     this.parser = new SSEParser()
     this.thinkingExtractor = new ThinkingExtractor()
   }
 
-  *process(chunks: AsyncGenerator<{ value: Uint8Array; done: boolean }>): AsyncGenerator<StreamMessage> {
-    const decoder = new TextDecoder()
+  processChunk(chunk: string): StreamMessage | null {
+    const events = this.parser.parse(chunk)
 
-    for (const { value, done } of chunks) {
-      if (done) {
-        yield this.createMessage(true)
+    for (const event of events) {
+      if (event.field !== 'data') continue
+
+      const dataStr = event.value
+      if (SSEParser.isDone(dataStr)) continue
+      if (isGoMemoryAddress(dataStr)) continue
+
+      let data: any
+      try {
+        data = JSON.parse(dataStr)
+      } catch {
         continue
       }
 
-      const chunk = decoder.decode(value, { stream: true })
-      const events = this.parser.parse(chunk)
-
-      for (const event of events) {
-        if (event.field !== 'data') continue
-
-        const dataStr = event.value
-        if (SSEParser.isDone(dataStr)) continue
-        if (isGoMemoryAddress(dataStr)) continue
-
-        const data = SSEParser.parseData(dataStr)
-        if (data.error) {
-          throw new Error(data.details || data.error || 'Stream error')
-        }
-
-        let text = this.extractText(data)
-        if (text && !isGoMemoryAddress(text)) {
-          this.fullText += text
-          const { thinking, content } = this.thinkingExtractor.extract(this.fullText)
-          yield {
-            text: content,
-            thinking,
-            conversationId: this.conversationId,
-            messageId: this.messageId,
-            done: false
-          }
-        }
-
-        this.updateIds(data)
+      if (data.error) {
+        throw new Error(data.details || data.error || 'Stream error')
       }
+
+      let text = this.extractText(data)
+      if (text && !isGoMemoryAddress(text)) {
+        this.fullText += text
+        const { thinking, content } = this.thinkingExtractor.extract(this.fullText)
+        this.updateIds(data)
+        return {
+          text: content,
+          thinking,
+          conversationId: this.conversationId,
+          messageId: this.messageId,
+          done: false
+        }
+      }
+
+      this.updateIds(data)
     }
 
-    yield this.createMessage(true)
+    return null
+  }
+
+  createDoneMessage(): StreamMessage {
+    const { thinking, content } = this.thinkingExtractor.extract(this.fullText)
+    return {
+      text: content,
+      thinking,
+      conversationId: this.conversationId,
+      messageId: this.messageId,
+      done: true
+    }
   }
 
   private extractText(data: any): string {
@@ -106,17 +114,6 @@ export class StreamProcessor {
       this.messageId = data.chat_record_id
     } else if (data.message_id) {
       this.messageId = data.message_id
-    }
-  }
-
-  private createMessage(done: boolean): StreamMessage {
-    const { thinking, content } = this.thinkingExtractor.extract(this.fullText)
-    return {
-      text: content,
-      thinking,
-      conversationId: this.conversationId,
-      messageId: this.messageId,
-      done
     }
   }
 

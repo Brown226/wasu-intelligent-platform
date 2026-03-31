@@ -117,6 +117,24 @@ const chatSlice = createSlice({
     setCurrentConversation(state, action: PayloadAction<ConversationState | null>) {
       state.currentConversation = action.payload
     },
+    updateConversationId(state, action: PayloadAction<{ oldId: string; newId: string }>) {
+      const assistantId = state.platformConfig?.assistantId || 'default'
+      const conversations = state.conversations[assistantId]
+      if (conversations) {
+        const index = conversations.findIndex(c => c.id === action.payload.oldId)
+        if (index !== -1) {
+          conversations[index].id = action.payload.newId
+        }
+      }
+      if (state.currentConversation?.id === action.payload.oldId) {
+        state.currentConversation.id = action.payload.newId
+      }
+      if (state.messages[assistantId]?.[action.payload.oldId]) {
+        const messages = state.messages[assistantId][action.payload.oldId]
+        delete state.messages[assistantId][action.payload.oldId]
+        state.messages[assistantId][action.payload.newId] = messages
+      }
+    },
     setMessages(state, action: PayloadAction<{ conversationId: string; messages: Message[]; clearAll?: boolean }>) {
       const assistantId = state.platformConfig?.assistantId || 'default'
       
@@ -200,6 +218,7 @@ export const {
   setConversations,
   addConversation,
   updateConversation,
+  updateConversationId,
   deleteConversation,
   setCurrentConversation,
   setMessages,

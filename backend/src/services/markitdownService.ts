@@ -2,11 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { v4 as uuidv4 } from 'uuid'
-import { fileURLToPath } from 'url'
-import PythonProcessManager from '../utils/pythonBridge.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+import axios from 'axios'
+import { config } from '../config/config.js'
 
 export interface MarkItDownResult {
   success: boolean
@@ -27,32 +24,42 @@ export interface ConversionOptions {
   timeout?: number
 }
 
+interface HealthResponse {
+  status?: string
+  version?: string
+  error?: string
+  [key: string]: any
+}
+
+interface ConvertResponse {
+  success?: boolean
+  markdown?: string
+  content?: string
+  title?: string
+  metadata?: Record<string, any>
+  file_size?: number
+  error?: string
+  [key: string]: any
+}
+
 export class MarkItDownService {
-  private pythonManager: PythonProcessManager
-  private scriptPath: string
+  private apiUrl: string
+  private apiKey: string
+  private timeout: number
   private tempDir: string
-  private readonly defaultTimeout: number = 60000 // 60 秒
   private static instance: MarkItDownService | null = null
-  private initialized = false
 
   constructor() {
-    this.pythonManager = new PythonProcessManager()
-    
-    // 确定 Python 脚本路径
-    const scriptName = 'markitdown_wrapper.py'
-    const possiblePaths = [
-      path.join(process.cwd(), 'scripts', scriptName),
-      path.join(__dirname, '..', '..', 'scripts', scriptName),
-      path.join(__dirname, 'scripts', scriptName),
-    ]
-    
-    this.scriptPath = possiblePaths.find(p => fs.existsSync(p)) || possiblePaths[0]
-    
-    // 临时文件目录
+    this.apiUrl = config.markitdown.apiUrl
+    this.apiKey = config.markitdown.apiKey
+    this.timeout = config.markitdown.timeout
+
     this.tempDir = path.join(os.tmpdir(), 'markitdown-conversions')
     if (!fs.existsSync(this.tempDir)) {
       fs.mkdirSync(this.tempDir, { recursive: true })
     }
+
+    console.log(`[MarkItDownService] 初始化完成，API URL: ${this.apiUrl}`)
   }
 
   /**
@@ -66,46 +73,20 @@ export class MarkItDownService {
   }
 
   /**
-   * 初始化服务（预启动 Python 进程）
+   * 获取 HTTP 请求头
    */
-  async initialize(): Promise<void> {
-    if (this.initialized) {
-      return
+  private getHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
     }
-
-    try {
-      console.log('[MarkItDownService] 正在初始化...')
-      
-      // 验证 Python 环境 - 使用帮助命令测试脚本可用性
-      const testResult = await this.pythonManager.executePythonScript({
-        scriptPath: this.scriptPath,
-        args: ['--help'],
-        timeout: 10000
-      })
-
-      // 帮助命令会返回 exit code 0，即使输出到 stderr
-      if (testResult.success || testResult.stdout?.includes('MarkItDown')) {
-        console.log('[MarkItDownService] 初始化成功')
-        this.initialized = true
-      } else {
-        console.error('[MarkItDownService] 初始化失败:', testResult.error)
-        throw new Error(`MarkItDown 初始化失败: ${testResult.error}`)
-      }
-    } catch (error) {
-      console.error('[MarkItDownService] 初始化错误:', error)
-      throw error
+    if (this.apiKey) {
+      headers['Authorization'] = `Bearer ${this.apiKey}`
     }
+    return headers
   }
 
   /**
-   * 检查服务是否已初始化
-   */
-  isInitialized(): boolean {
-    return this.initialized
-  }
-
-  /**
-   * 转换文件为 Markdown
+   * 转换文件为 Markdown（通过 HTTP 调用 Docker 服务）
    */
   async convertFile(
     filePath: string,
@@ -113,58 +94,14 @@ export class MarkItDownService {
     options?: ConversionOptions
   ): Promise<MarkItDownResult> {
     const startTime = Date.now()
-    const fileExt = path.extname(originalName).slice(1).toLowerCase()
-    
+
     try {
-      // 验证文件是否存在
       if (!fs.existsSync(filePath)) {
         throw new Error(`文件不存在：${filePath}`)
       }
 
-      // 准备参数
-      const args: string[] = [
-        filePath,
-        '--extension', fileExt,
-      ]
-
-      // 添加可选参数
-      if (options?.usePlugins) {
-        args.push('--use-plugins')
-      }
-
-      if (options?.keepDataUris) {
-        args.push('--keep-data-uris')
-      }
-
-      // 执行 Python 脚本
-      const timeout = options?.timeout || this.defaultTimeout
-      const result = await this.pythonManager.executePythonScript({
-        scriptPath: this.scriptPath,
-        args,
-        timeout,
-      })
-
-      const conversionTime = Date.now() - startTime
-
-      if (!result.success) {
-        throw new Error(result.error || 'MarkItDown 转换失败')
-      }
-
-      // 解析结果
-      const data = result.data as any
-      if (!data?.success) {
-        throw new Error(data?.error || 'MarkItDown 转换失败')
-      }
-
-      return {
-        success: true,
-        filename: originalName,
-        markdown: data.markdown || '',
-        title: data.title || path.basename(originalName, path.extname(originalName)),
-        metadata: data.metadata || {},
-        file_size: data.file_size,
-        conversion_time: conversionTime,
-      }
+      const fileBuffer = fs.readFileSync(filePath)
+      return await this.convertStream(fileBuffer, originalName, options)
     } catch (error: any) {
       console.error('MarkItDown 转换错误:', error)
       return {
@@ -174,12 +111,13 @@ export class MarkItDownService {
         title: undefined,
         metadata: {},
         conversion_time: Date.now() - startTime,
+        error: error.message || '转换失败',
       }
     }
   }
 
   /**
-   * 从流转换文件为 Markdown
+   * 从流转换文件为 Markdown（通过 HTTP 调用 Docker 服务）
    */
   async convertStream(
     fileBuffer: Buffer,
@@ -191,18 +129,59 @@ export class MarkItDownService {
     const tempFilePath = path.join(this.tempDir, `temp_${uuidv4()}.${fileExt}`)
 
     try {
-      // 写入临时文件
       fs.writeFileSync(tempFilePath, fileBuffer)
 
-      // 调用文件转换方法
-      const result = await this.convertFile(tempFilePath, originalName, options)
+      const formData = new FormData()
+      const blob = new Blob([fileBuffer])
+      formData.append('file', blob, originalName)
 
-      // 更新转换时间（包含文件写入时间）
-      result.conversion_time = Date.now() - startTime
+      const headers: Record<string, string> = {}
+      if (this.apiKey) {
+        headers['Authorization'] = `Bearer ${this.apiKey}`
+      }
 
-      return result
+      const response = await axios.post<ConvertResponse>(
+        `${this.apiUrl}/convert`,
+        formData,
+        {
+          headers,
+          timeout: options?.timeout || this.timeout,
+        }
+      )
+
+      const data = response.data
+      if (data.error) {
+        throw new Error(data.error)
+      }
+
+      return {
+        success: true,
+        filename: originalName,
+        markdown: data.markdown || data.content || '',
+        title: data.title || path.basename(originalName, path.extname(originalName)),
+        metadata: data.metadata || {},
+        file_size: data.file_size || fileBuffer.length,
+        conversion_time: Date.now() - startTime,
+      }
+    } catch (error: any) {
+      console.error('MarkItDown 转换错误:', error)
+      let errorMessage = '转换失败'
+      if (error?.isAxiosError || error?.config) {
+        errorMessage = error.response?.data?.error || error.message
+      } else if (error instanceof Error) {
+        errorMessage = error.message
+      }
+
+      return {
+        success: false,
+        filename: originalName,
+        markdown: '',
+        title: undefined,
+        metadata: {},
+        conversion_time: Date.now() - startTime,
+        error: errorMessage,
+      }
     } finally {
-      // 清理临时文件
       if (fs.existsSync(tempFilePath)) {
         try {
           fs.unlinkSync(tempFilePath)
@@ -214,7 +193,7 @@ export class MarkItDownService {
   }
 
   /**
-   * 反向转换：Markdown 转其他格式
+   * 反向转换：Markdown 转其他格式（通过 HTTP 调用 Docker 服务）
    * 支持：docx, xlsx, pptx, pdf, html
    */
   async reverseConvert(
@@ -222,40 +201,58 @@ export class MarkItDownService {
     outputFormat: string
   ): Promise<{ buffer: Buffer; filename: string }> {
     const tempInputPath = path.join(this.tempDir, `temp_${uuidv4()}.md`)
-    const tempOutputPath = path.join(this.tempDir, `temp_${uuidv4()}.${outputFormat}`)
-    
+
     try {
-      // 写入临时 Markdown 文件
       fs.writeFileSync(tempInputPath, markdownContent, 'utf-8')
+      const fileBuffer = fs.readFileSync(tempInputPath)
 
-      // 调用 Python 脚本进行反向转换
-      const scriptPath = path.join(__dirname, '..', '..', 'scripts', 'reverse_convert.py')
-      
-      const result = await this.pythonManager.executePythonScript({
-        scriptPath,
-        args: [
-          tempInputPath,
-          '--output', tempOutputPath,
-          '--format', outputFormat
-        ],
-        timeout: 120000
-      })
+      const formData = new FormData()
+      const blob = new Blob([fileBuffer], { type: 'text/markdown' })
+      formData.append('file', blob, 'input.md')
+      formData.append('output_format', outputFormat)
 
-      if (!result.success || result.data?.error) {
-        throw new Error(result.data?.error || '反向转换失败')
+      const headers: Record<string, string> = {}
+      if (this.apiKey) {
+        headers['Authorization'] = `Bearer ${this.apiKey}`
       }
 
-      // 读取生成的文件
-      if (!fs.existsSync(tempOutputPath)) {
-        throw new Error('转换后的文件未生成')
-      }
+      const response = await axios.post(
+        `${this.apiUrl}/reverse-convert`,
+        formData,
+        {
+          headers,
+          timeout: 120000,
+          responseType: 'arraybuffer',
+        }
+      )
 
-      const buffer = fs.readFileSync(tempOutputPath)
+      const buffer = Buffer.from(response.data as ArrayBuffer)
       const filename = `converted_${Date.now()}.${outputFormat}`
 
       return { buffer, filename }
+    } catch (error: any) {
+      console.error('MarkItDown 反向转换错误:', error)
+      let errorMessage = '反向转换失败'
+      if (error?.isAxiosError || error?.config) {
+        const responseData = error.response?.data
+        if (Buffer.isBuffer(responseData)) {
+          const text = responseData.toString('utf-8')
+          try {
+            const parsed = JSON.parse(text)
+            errorMessage = parsed?.error || parsed?.message || text || error.message
+          } catch {
+            errorMessage = text || error.message
+          }
+        } else if (typeof responseData === 'string') {
+          errorMessage = responseData || error.message
+        } else {
+          errorMessage = responseData?.error || responseData?.message || error.message
+        }
+      } else if (error instanceof Error) {
+        errorMessage = error.message
+      }
+      throw new Error(errorMessage)
     } finally {
-      // 清理临时文件
       if (fs.existsSync(tempInputPath)) {
         try {
           fs.unlinkSync(tempInputPath)
@@ -263,58 +260,74 @@ export class MarkItDownService {
           console.error('清理临时输入文件失败:', error)
         }
       }
-      if (fs.existsSync(tempOutputPath)) {
-        try {
-          fs.unlinkSync(tempOutputPath)
-        } catch (error) {
-          console.error('清理临时输出文件失败:', error)
-        }
-      }
     }
   }
 
   /**
-   * 测试连接（本地模式始终返回 true）
+   * 测试连接（通过 HTTP 调用 Docker 服务健康检查）
    */
   async testConnection(): Promise<boolean> {
     try {
-      // 检查 Python 脚本是否存在
-      if (!fs.existsSync(this.scriptPath)) {
-        console.error('MarkItDown Python 脚本不存在:', this.scriptPath)
-        return false
-      }
+      console.log(`[MarkItDownService] 测试连接: ${this.apiUrl}/health`)
 
-      // 简单测试 Python 环境
-      const result = await this.pythonManager.executePythonScript({
-        scriptPath: this.scriptPath,
-        args: ['--help'],
+      const response = await axios.get<HealthResponse>(`${this.apiUrl}/health`, {
         timeout: 5000,
+        headers: this.getHeaders(),
       })
 
-      return result.success || !result.error?.includes('No such file')
-    } catch (error) {
-      console.error('MarkItDown 连接测试失败:', error)
+      const isHealthy = response.status === 200
+      console.log(`[MarkItDownService] 健康检查结果: ${isHealthy}`, response.data)
+
+      return isHealthy
+    } catch (error: any) {
+      console.error('[MarkItDownService] 连接测试失败:', error.message)
       return false
     }
   }
 
   /**
-   * 获取支持的格式列表（精简版：只支持 6 种必要格式）
+   * 获取服务状态信息
+   */
+  async getServiceStatus(): Promise<{
+    available: boolean
+    apiUrl: string
+    version?: string
+    error?: string
+  }> {
+    try {
+      const response = await axios.get<HealthResponse>(`${this.apiUrl}/health`, {
+        timeout: 5000,
+      })
+
+      return {
+        available: response.status === 200,
+        apiUrl: this.apiUrl,
+        version: response.data?.version || response.data?.status,
+      }
+    } catch (error: any) {
+      return {
+        available: false,
+        apiUrl: this.apiUrl,
+        error: error.message,
+      }
+    }
+  }
+
+  /**
+   * 获取支持的格式列表
    */
   getSupportedFormats(): string[] {
     return [
-      // Word 文档
       'docx', 'doc',
-      // Excel 表格
       'xlsx', 'xls',
-      // PowerPoint 演示文稿
       'pptx', 'ppt',
-      // PDF 文档
       'pdf',
-      // Markdown 文件
       'md',
-      // 文本文件
       'txt',
+      'csv', 'json', 'xml', 'html',
+      'epub', 'msg',
+      'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp',
+      'mp3', 'wav', 'm4a',
     ]
   }
 
@@ -331,9 +344,6 @@ export class MarkItDownService {
    */
   async destroy(): Promise<void> {
     try {
-      await this.pythonManager.destroy()
-      
-      // 清理临时目录
       if (fs.existsSync(this.tempDir)) {
         const files = fs.readdirSync(this.tempDir)
         for (const file of files) {

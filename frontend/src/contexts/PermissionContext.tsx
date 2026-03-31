@@ -88,14 +88,17 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const refresh = useCallback(async () => {
     localStorage.removeItem(PERMISSION_CACHE_KEY)
+    clearAssistantCache()
     await fetchPermissions()
+    // 通知数据已更新
+    window.dispatchEvent(new CustomEvent('permission:refreshed'))
   }, [])  // 空依赖数组，因为 fetchPermissions 函数内部不依赖外部状态
 
   useEffect(() => {
-    const handleLoginSuccess = () => {
+    const handleLoginSuccess = async () => {
       localStorage.removeItem(PERMISSION_CACHE_KEY)
       clearAssistantCache()
-      fetchPermissions()
+      await fetchPermissions()
     }
     window.addEventListener('auth:login_success', handleLoginSuccess)
     return () => window.removeEventListener('auth:login_success', handleLoginSuccess)

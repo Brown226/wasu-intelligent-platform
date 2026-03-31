@@ -45,7 +45,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
       API_KEY_SECRET: ${API_KEY_SECRET:-your-api-key-secret-change-in-production}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password}

@@ -347,6 +347,16 @@ const NewDashboardPage: React.FC = () => {
     fetchAllSecondaryAssistants();
   }, [accessibleAssistants, permissionLoading]);
 
+  // 监听权限数据刷新事件（登录成功或增删助手后触发）
+  useEffect(() => {
+    const handlePermissionRefreshed = () => {
+      // 刷新权限数据
+      refresh();
+    };
+    window.addEventListener('permission:refreshed', handlePermissionRefreshed);
+    return () => window.removeEventListener('permission:refreshed', handlePermissionRefreshed);
+  }, [refresh]);
+
   useEffect(() => {
     const defaultCategories: Category[] = [
       {

@@ -10,17 +10,19 @@ ADD COLUMN IF NOT EXISTS config JSONB DEFAULT '{}';
 COMMENT ON COLUMN tools.config IS '工具配置信息（JSON 格式），MarkItDown 包含：use_local, python_path, venv_path, api_url 等';
 
 -- 3. 更新或插入 MarkItDown 工具配置
+-- 注意：生产环境中如果使用本地模式（use_local: true），api_url 不影响功能
+-- 如果使用远程模式，请通过管理界面配置正确的服务地址
 INSERT INTO tools (name, display_name, api_url, is_active, config, created_at, updated_at)
 VALUES (
   'markitdown',
   'MarkItDown 文件转换',
-  'http://localhost:8000',
+  '${MARKITDOWN_API_URL:-http://markitdown:8000}',
   true,
   '{
     "use_local": true,
     "python_path": "python",
     "venv_path": "./markitdown-venv",
-    "api_url": "http://localhost:8000",
+    "api_url": "${MARKITDOWN_API_URL:-http://markitdown:8000}",
     "timeout": 60,
     "max_concurrent": 5,
     "supported_formats": ["pdf", "docx", "doc", "pptx", "ppt", "xlsx", "xls", "txt", "md", "csv", "json", "xml", "html", "epub", "msg", "zip", "png", "jpg", "jpeg", "gif", "svg", "webp", "mp3", "wav", "m4a"]

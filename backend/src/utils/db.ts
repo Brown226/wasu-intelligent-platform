@@ -4,7 +4,7 @@ import dotenv from 'dotenv'
 dotenv.config()
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:123456@localhost:5432/assistant_db',
+  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:123456@host.docker.internal:5432/assistant_db',
   ssl: false,
   max: 30,
   min: 5,

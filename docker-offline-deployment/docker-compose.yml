@@ -66,15 +66,15 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-assistant_db}
       JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
       API_KEY_SECRET: ${API_KEY_SECRET:-your-api-key-secret-change-in-production}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-your_secure_redis_password}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
-      MARKITDOWN_ENABLED: ${MARKITDOWN_ENABLED:-true}
-      PYTHON_PATH: /usr/bin/python3
-      VENV_PATH: /opt/venv
+      MARKITDOWN_API_URL: ${MARKITDOWN_API_URL:-http://markitdown:8000}
+      MARKITDOWN_API_KEY: ${MARKITDOWN_API_KEY:-}
+      MARKITDOWN_TIMEOUT: 60000
       TZ: Asia/Shanghai
     volumes:
       - backend_logs:/app/logs

@@ -17,6 +17,8 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     networks:
       - app_network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 10s
@@ -44,20 +46,21 @@ services:
       JWT_SECRET: ${JWT_SECRET:-your-jwt-secret-change-in-production}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
       API_KEY_SECRET: ${API_KEY_SECRET:-your-api-key-secret-change-in-production}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_password}
       TZ: Asia/Shanghai
-      # MarkItDown 配置
-      MARKITDOWN_ENABLED: "true"
-      PYTHON_PATH: /usr/bin/python3
-      VENV_PATH: /opt/venv
-      MARKITDOWN_TEMP_DIR: /tmp/markitdown
+      # MarkItDown 配置（HTTP 模式）
+      MARKITDOWN_API_URL: http://markitdown:8000
+      MARKITDOWN_API_KEY: ${MARKITDOWN_API_KEY:-}
+      MARKITDOWN_TIMEOUT: 60000
     depends_on:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      markitdown:
         condition: service_healthy
     ports:
       - "${BACKEND_PORT:-3005}:3005"
@@ -69,6 +72,8 @@ services:
       # - ./backend/markitdown:/app/markitdown:ro
     networks:
       - app_network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3005/api/health"]
       interval: 30s
@@ -134,6 +139,33 @@ services:
         reservations:
           cpus: '0.5'
           memory: 512M
+
+  # MarkItDown 文件转换服务
+  markitdown:
+    image: offline-deploy-markitdown-service:latest
+    pull_policy: never
+    container_name: markitdown_service
+    ports:
+      - "${MARKITDOWN_PORT:-8090}:8000"
+    volumes:
+      - markitdown_temp:/tmp/markitdown
+      - upload_temp:/tmp/chat-uploads:ro
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
 
   # MaxKB (可选，内网 AI 平台)
   maxkb:
