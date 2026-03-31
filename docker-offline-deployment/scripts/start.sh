@@ -61,6 +61,15 @@ check_config() {
     fi
 }
 
+load_env() {
+    set -a
+    source "$PROJECT_ROOT/.env"
+    set +a
+    FRONTEND_PORT="${FRONTEND_PORT:-80}"
+    BACKEND_PORT="${BACKEND_PORT:-3005}"
+    POSTGRES_USER="${POSTGRES_USER:-postgres}"
+}
+
 # 启动服务
 start_services() {
     print_info "正在启动服务..."
@@ -91,7 +100,7 @@ wait_for_services() {
     # 等待 PostgreSQL
     print_info "等待 PostgreSQL 就绪..."
     for i in {1..30}; do
-        if $DOCKER_COMPOSE exec -T postgres pg_isready -U postgres &> /dev/null; then
+        if $DOCKER_COMPOSE exec -T postgres pg_isready -U "$POSTGRES_USER" &> /dev/null; then
             print_success "PostgreSQL 已就绪"
             break
         fi
@@ -101,7 +110,7 @@ wait_for_services() {
     # 等待后端服务
     print_info "等待后端服务就绪..."
     for i in {1..60}; do
-        if curl -s http://localhost:3005/api/health &> /dev/null; then
+        if curl -s "http://localhost:${BACKEND_PORT}/api/health" &> /dev/null; then
             print_success "后端服务已就绪"
             break
         fi
@@ -111,7 +120,7 @@ wait_for_services() {
     # 等待前端服务
     print_info "等待前端服务就绪..."
     for i in {1..30}; do
-        if curl -s http://localhost/health &> /dev/null; then
+        if curl -s "http://localhost:${FRONTEND_PORT}/health" &> /dev/null; then
             print_success "前端服务已就绪"
             break
         fi
@@ -135,8 +144,8 @@ show_status() {
     echo "访问地址"
     echo "================================"
     echo ""
-    echo "前端界面: http://localhost"
-    echo "后端 API: http://localhost:3005"
+    echo "前端界面: http://localhost:${FRONTEND_PORT}"
+    echo "后端 API: http://localhost:${BACKEND_PORT}"
     echo ""
     echo "================================"
     echo "常用命令"
@@ -162,6 +171,7 @@ main() {
     
     # 检查配置
     check_config
+    load_env
     
     # 启动服务
     start_services

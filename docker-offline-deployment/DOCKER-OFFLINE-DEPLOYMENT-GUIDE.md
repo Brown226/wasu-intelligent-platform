@@ -309,23 +309,30 @@ curl http://localhost:3005/api/health
 | `POSTGRES_USER` | PostgreSQL 用户名 | postgres | 可选 |
 | `POSTGRES_PASSWORD` | PostgreSQL 密码 | - | **必须** |
 | `POSTGRES_DB` | PostgreSQL 数据库名 | assistant_db | 可选 |
+| `POSTGRES_PORT` | PostgreSQL 映射端口 | 5432 | 可选 |
+| `BACKEND_PORT` | 后端映射端口 | 3005 | 可选 |
+| `FRONTEND_PORT` | 前端映射端口 | 80 | 可选 |
 | `JWT_SECRET` | JWT 签名密钥 | - | **必须** |
 | `JWT_EXPIRES_IN` | JWT 过期时间 | 24h | 可选 |
-| `CORS_ORIGIN` | 允许的跨域域名 | http://localhost | **生产环境必须** |
+| `CORS_ORIGIN` | 允许的跨域域名 | - | **生产环境必须** |
 | `API_KEY_SECRET` | API 密钥 | - | **必须** |
 | `REDIS_HOST` | Redis 主机地址 | redis | 可选 |
 | `REDIS_PORT` | Redis 端口 | 6379 | 可选 |
-| `REDIS_PASSWORD` | Redis 密码 | - | 可选 |
+| `REDIS_PASSWORD` | Redis 密码 | - | **必须** |
 | `RATE_LIMIT_ENABLED` | 是否启用限流 | false | 可选 |
-| `MARKITDOWN_ENABLED` | 是否启用文件转换 | **false** | ⚠️ 已禁用 |
+| `MARKITDOWN_API_URL` | MarkItDown 服务地址 | http://markitdown:8000 | 可选 |
+| `MARKITDOWN_API_KEY` | MarkItDown 接口密钥 | 空 | 可选 |
+| `MARKITDOWN_TIMEOUT` | MarkItDown 超时(ms) | 60000 | 可选 |
 | `TZ` | 时区 | Asia/Shanghai | 可选 |
 
 **配置注意事项：**
 
-- ⚠️ **MarkItDown 文件转换服务已禁用**（`MARKITDOWN_ENABLED=false`）
-  - 原因：该服务需要 Python 环境和大量依赖，在离线环境中编译困难
-  - 如需启用，需要在联网机器上构建包含 MarkItDown 的后端镜像
-  - 或者使用独立的文件转换服务
+- ⚠️ **生产环境 CORS 不能使用 `*`**
+  - 必须设置为实际访问域名或反向代理地址
+  - 支持逗号分隔多个来源
+- ✅ **MarkItDown 使用 HTTP 服务模式**
+  - 通过 `MARKITDOWN_API_URL` 指向独立转换服务
+  - 超时与鉴权分别由 `MARKITDOWN_TIMEOUT`、`MARKITDOWN_API_KEY` 控制
 
 - ✅ **已预置的数据：**
   - 20 个部门（分公司领导、分公司副总工程师、专家委员会等）

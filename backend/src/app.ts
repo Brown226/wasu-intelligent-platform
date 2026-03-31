@@ -18,10 +18,16 @@ dotenv.config()
 
 const app = express()
 const PORT = config.port
+const isProduction = process.env.NODE_ENV === 'production'
+const corsOrigins = config.cors.origin
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+const corsOriginConfig = corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins
 
 // 中间件
 app.use(cors({
-  origin: config.cors.origin === '*' ? '*' : config.cors.origin,
+  origin: corsOriginConfig,
   credentials: config.cors.credentials
 }))
 app.use(express.json())
@@ -47,19 +53,19 @@ app.use('/api/chat', chatLimiter, chatRoutes)
 // 健康检查
 app.get('/api/health', healthCheck)
 
-// 测试路由 - 用于调试前端API调用
-app.post('/api/test', (req, res) => {
-  console.log('收到测试请求:', req.body)
-  res.json({ success: true, message: '测试请求成功', data: req.body })
-})
+if (!isProduction) {
+  app.post('/api/test', (req, res) => {
+    console.log('收到测试请求:', req.body)
+    res.json({ success: true, message: '测试请求成功', data: req.body })
+  })
 
-// 调试所有API请求
-app.use((req, res, next) => {
-  console.log(`收到请求: ${req.method} ${req.originalUrl}`)
-  console.log('请求参数:', req.query)
-  console.log('请求体:', req.body)
-  next()
-})
+  app.use((req, res, next) => {
+    console.log(`收到请求: ${req.method} ${req.originalUrl}`)
+    console.log('请求参数:', req.query)
+    console.log('请求体:', req.body)
+    next()
+  })
+}
 
 // 添加管理后台路由
 import adminRoutes from './routes/adminRoutes.js'
