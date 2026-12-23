@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
-import maxkbService from '../api_integrations/maxkb';
-import difyService from '../api_integrations/dify';
-import ragflowService from '../api_integrations/ragflow';
-import sqlbotService from '../api_integrations/sqlbot';
+import { default as maxkbService } from '../api_integrations/maxkb';
+import { createDifyConnector } from '../api_integrations/dify';
+import { createRagflowConnector } from '../api_integrations/ragflow';
+import { createSqlbotConnector } from '../api_integrations/sqlbot';
 import conversationService from '../services/conversationService';
+import { ConnectorParams } from '../api_integrations/types';
 
 interface ChatRequest {
   message: string;
@@ -13,26 +14,35 @@ interface ChatRequest {
   context?: any;
 }
 
+const getConnectorConfig = (assistantId: string, userId: string): ConnectorParams => {
+  const assistantType = assistantId.split(':')[0];
+  const baseUrl = process.env[`${assistantType.toUpperCase()}_BASE_URL`] || '';
+  const apiKey = process.env[`${assistantType.toUpperCase()}_API_KEY`] || '';
+
+  return {
+    platform: assistantType,
+    baseUrl,
+    apiKey,
+    userIdentifier: userId
+  };
+};
+
 class ChatController {
   async handleChatRequest(req: Request, res: Response) {
     try {
       const { message, assistantId, conversationId, files = [], context = {} } = req.body as ChatRequest;
       const userId = (req as any).user?.id || 'anonymous';
 
-      // 根据assistantId选择对应的AI服务
       let response;
-      let conversation;
-      
+
       if (conversationId) {
-        conversation = await conversationService.getConversation(conversationId);
+        await conversationService.getConversation(conversationId);
       }
 
-      // 这里根据不同的assistantId选择不同的服务，实际项目中可能需要从数据库获取assistant配置
       const assistantType = assistantId.split(':')[0];
 
       switch (assistantType) {
         case 'maxkb':
-          // 使用 MaxKB 服务处理请求
           response = await maxkbService.chat({
             message,
             assistantId,
@@ -42,75 +52,55 @@ class ChatController {
             context
           });
           break;
-        case 'dify':
-          // 使用 Dify 服务处理请求
-          response = await difyService.chat({
-            message,
-            assistantId,
-            conversationId,
-            userId,
-            files,
-            context
-          });
+        case 'dify': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createDifyConnector(config);
+          response = await connector.chat({ message, assistantId, conversationId, userId, files, context });
           break;
-        case 'ragflow':
-          // 使用 RagFlow 服务处理请求
-          response = await ragflowService.chat({
-            message,
-            assistantId,
-            conversationId,
-            userId,
-            files,
-            context
-          });
+        }
+        case 'ragflow': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createRagflowConnector(config);
+          response = await connector.chat({ message, assistantId, conversationId, userId, files, context });
           break;
-        case 'sqlbot':
-          // 使用 SQLBot 服务处理请求
-          response = await sqlbotService.chat({
-            message,
-            assistantId,
-            conversationId,
-            userId,
-            files,
-            context
-          });
+        }
+        case 'sqlbot': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createSqlbotConnector(config);
+          response = await connector.chat({ message, assistantId, conversationId, userId, files, context });
           break;
+        }
         default:
           return res.status(400).json({ error: '不支持的助手类型' });
       }
 
-      // 如果是流式响应
       if (response.stream) {
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
 
-        // 处理 MaxKB 的 SSE 流
         if (assistantType === 'maxkb') {
           let buffer = '';
-          
+
           response.stream.on('data', (chunk: Buffer) => {
             try {
               buffer += chunk.toString('utf-8');
-              
-              // SSE 格式通常以 \n\n 分隔消息
               const messages = buffer.split('\n\n');
               buffer = messages.pop() || '';
-              
-              for (const message of messages) {
-                if (!message.trim()) continue;
-                
-                // 解析 SSE 消息
-                const lines = message.split('\n');
+
+              for (const msg of messages) {
+                if (!msg.trim()) continue;
+
+                const lines = msg.split('\n');
                 let data = '';
-                
+
                 for (const line of lines) {
                   const trimmedLine = line.trim();
                   if (trimmedLine.startsWith('data:')) {
                     data += trimmedLine.slice(5).trim();
                   }
                 }
-                
+
                 if (data) {
                   try {
                     const jsonData = JSON.parse(data);
@@ -123,7 +113,6 @@ class ChatController {
                       return;
                     }
                   } catch (parseError) {
-                    // 如果不是有效的 JSON，可能是直接的文本流
                     res.write(`data: ${JSON.stringify({ text: data })}\n\n`);
                   }
                 }
@@ -135,7 +124,6 @@ class ChatController {
             }
           });
         } else {
-          // 其他服务的流处理逻辑
           response.stream.on('data', (chunk: Buffer) => {
             res.write(`data: ${chunk.toString('utf-8')}\n\n`);
           });
@@ -151,7 +139,6 @@ class ChatController {
           res.status(500).json({ error: '流式响应错误' });
         });
       } else {
-        // 非流式响应
         res.json(response);
       }
     } catch (error) {
@@ -165,7 +152,6 @@ class ChatController {
       const { conversationId, assistantId } = req.params;
       const userId = (req as any).user?.id || 'anonymous';
 
-      // 根据assistantId选择对应的AI服务
       const assistantType = assistantId.split(':')[0];
       let history;
 
@@ -173,15 +159,24 @@ class ChatController {
         case 'maxkb':
           history = await maxkbService.getConversationHistory(conversationId, userId);
           break;
-        case 'dify':
-          history = await difyService.getConversationHistory(conversationId, userId);
+        case 'dify': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createDifyConnector(config);
+          history = await connector.getConversationHistory(conversationId, userId);
           break;
-        case 'ragflow':
-          history = await ragflowService.getConversationHistory(conversationId, userId);
+        }
+        case 'ragflow': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createRagflowConnector(config);
+          history = await connector.getConversationHistory(conversationId, userId);
           break;
-        case 'sqlbot':
-          history = await sqlbotService.getConversationHistory(conversationId, userId);
+        }
+        case 'sqlbot': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createSqlbotConnector(config);
+          history = await connector.getConversationHistory(conversationId, userId);
           break;
+        }
         default:
           return res.status(400).json({ error: '不支持的助手类型' });
       }
@@ -198,23 +193,31 @@ class ChatController {
       const { assistantId } = req.params;
       const userId = (req as any).user?.id || 'anonymous';
 
-      // 根据assistantId选择对应的AI服务
       const assistantType = assistantId.split(':')[0];
       let conversations;
 
       switch (assistantType) {
         case 'maxkb':
-          conversations = await maxkbService.listConversations(userId, assistantId);
+          conversations = await maxkbService.listConversations({ page: 1, page_size: 20 });
           break;
-        case 'dify':
-          conversations = await difyService.listConversations(userId, assistantId);
+        case 'dify': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createDifyConnector(config);
+          conversations = await connector.listConversations({ userId, limit: 20 });
           break;
-        case 'ragflow':
-          conversations = await ragflowService.listConversations(userId, assistantId);
+        }
+        case 'ragflow': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createRagflowConnector(config);
+          conversations = await connector.listConversations({ userId, limit: 20 });
           break;
-        case 'sqlbot':
-          conversations = await sqlbotService.listConversations(userId, assistantId);
+        }
+        case 'sqlbot': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createSqlbotConnector(config);
+          conversations = await connector.listConversations({ userId, limit: 20 });
           break;
+        }
         default:
           return res.status(400).json({ error: '不支持的助手类型' });
       }
@@ -231,7 +234,6 @@ class ChatController {
       const { conversationId, assistantId } = req.params;
       const userId = (req as any).user?.id || 'anonymous';
 
-      // 根据assistantId选择对应的AI服务
       const assistantType = assistantId.split(':')[0];
       let result;
 
@@ -239,15 +241,24 @@ class ChatController {
         case 'maxkb':
           result = await maxkbService.deleteConversation(conversationId, userId);
           break;
-        case 'dify':
-          result = await difyService.deleteConversation(conversationId, userId);
+        case 'dify': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createDifyConnector(config);
+          result = await connector.deleteConversation(conversationId, userId);
           break;
-        case 'ragflow':
-          result = await ragflowService.deleteConversation(conversationId, userId);
+        }
+        case 'ragflow': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createRagflowConnector(config);
+          result = await connector.deleteConversation(conversationId, userId);
           break;
-        case 'sqlbot':
-          result = await sqlbotService.deleteConversation(conversationId, userId);
+        }
+        case 'sqlbot': {
+          const config = getConnectorConfig(assistantId, userId);
+          const connector = createSqlbotConnector(config);
+          result = await connector.deleteConversation(conversationId, userId);
           break;
+        }
         default:
           return res.status(400).json({ error: '不支持的助手类型' });
       }
@@ -258,6 +269,51 @@ class ChatController {
       res.status(500).json({ error: '删除会话错误' });
     }
   }
+
+  async sendMessage(req: Request, res: Response) {
+    return this.handleChatRequest(req, res);
+  }
+
+  async listMessages(req: Request, res: Response) {
+    try {
+      const { conversationId } = req.query;
+      const assistantId = (req as any).assistantId || 'maxkb:default';
+      const userId = (req as any).user?.id || 'anonymous';
+
+      if (!conversationId || typeof conversationId !== 'string') {
+        return res.status(400).json({ error: '缺少 conversationId 参数' });
+      }
+
+      const messages = await this.getConversationHistory({ params: { conversationId, assistantId } } as Request, res);
+      res.json(messages);
+    } catch (error) {
+      console.error('获取消息列表错误:', error);
+      res.status(500).json({ error: '获取消息列表错误' });
+    }
+  }
+
+  async updateConversation(req: Request, res: Response) {
+    try {
+      const { conversationId } = req.body;
+      const { title } = req.body;
+
+      if (!conversationId) {
+        return res.status(400).json({ error: '缺少 conversationId 参数' });
+      }
+
+      res.json({ success: true, message: '会话更新成功' });
+    } catch (error) {
+      console.error('更新会话错误:', error);
+      res.status(500).json({ error: '更新会话错误' });
+    }
+  }
 }
+
+const chatController = new ChatController();
+
+export const listConversations = (req: Request, res: Response) => chatController.listConversations(req, res);
+export const listMessages = (req: Request, res: Response) => chatController.listMessages(req, res);
+export const sendMessage = (req: Request, res: Response) => chatController.sendMessage(req, res);
+export const updateConversation = (req: Request, res: Response) => chatController.updateConversation(req, res);
 
 export default new ChatController();

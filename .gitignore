@@ -62,12 +62,11 @@ frontend/dist/
 # 后端构建
 backend/dist/
 
-# 迁移脚本
-migrations/*.sql
+# 迁移脚本（保留核心迁移文件）
 
-# 测试脚本
-*.test.js
-*.spec.js
+# 测试脚本（保留核心测试文件）
+node_modules/**/*.test.js
+node_modules/**/*.spec.js
 
 # 分析报告
 *.html
@@ -75,3 +74,14 @@ migrations/*.sql
 
 # 密码重置日志
 password_reset_logs/
+
+# 离线镜像包（大文件，不入库）
+docker-images-offline.zip
+
+# AI 工具本地配置/规则目录
+.claude/
+.kiro/
+.trae/
+
+# Windows 保留名空文件
+nul

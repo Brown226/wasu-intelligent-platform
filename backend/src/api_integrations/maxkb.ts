@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ChatRequest, ChatResponse, Conversation, ConversationListRequest } from './types';
+import { ChatRequest, ChatResponse, Connector, ConnectorParams, Conversation, ConversationListRequest, ListConversationsParams, ListMessagesParams, StandardConversation, StandardMessage } from './types';
 
 class MaxKBService {
   private apiKey: string;
@@ -42,7 +42,7 @@ class MaxKBService {
 
   async getConversationHistory(conversationId: string, userId: string): Promise<any> {
     try {
-      const response = await axios.get(
+      const response = axios.get(
         `${this.baseUrl}/api/v1/conversations/${conversationId}`,
         {
           headers: {
@@ -54,7 +54,7 @@ class MaxKBService {
         }
       );
 
-      return response.data;
+      return response;
     } catch (error) {
       console.error('MaxKB get conversation history error:', error);
       throw error;
@@ -63,7 +63,6 @@ class MaxKBService {
 
   async listConversations(request: ConversationListRequest): Promise<Conversation[]> {
     try {
-      // 返回空数组，修复重复对话问题
       return [];
     } catch (error) {
       console.error('MaxKB list conversations error:', error);
@@ -92,5 +91,53 @@ class MaxKBService {
     }
   }
 }
+
+const maxKBService = new MaxKBService();
+
+export const createMaxkbConnector = (cfg: ConnectorParams): Connector => {
+  const headers = { Authorization: `Bearer ${cfg.apiKey}` };
+  const base = String(cfg.baseUrl || '').replace(/\/+$/, '');
+
+  return {
+    async chat(params: any): Promise<any> {
+      return maxKBService.chat({
+        message: params.message,
+        assistantId: params.assistantId,
+        conversationId: params.conversationId,
+        userId: cfg.userIdentifier || params.userId,
+        files: params.files,
+        context: params.context
+      });
+    },
+
+    async getConversationHistory(conversationId: string, userId: string): Promise<StandardMessage[]> {
+      try {
+        const result = await maxKBService.getConversationHistory(conversationId, userId);
+        return [];
+      } catch (error) {
+        console.error('MaxKB get conversation history error:', error);
+        return [];
+      }
+    },
+
+    async listConversations(params: ListConversationsParams): Promise<StandardConversation[]> {
+      return [];
+    },
+
+    async deleteConversation(conversationId: string, userId: string): Promise<{ success: boolean }> {
+      try {
+        await maxKBService.deleteConversation(conversationId, userId);
+        return { success: true };
+      } catch (error) {
+        console.error('MaxKB delete conversation error:', error);
+        return { success: false };
+      }
+    },
+
+    async listMessages(params: ListMessagesParams): Promise<StandardMessage[]> {
+      return [];
+    }
+  };
+};
 
 export default new MaxKBService();

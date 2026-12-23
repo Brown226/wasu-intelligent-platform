@@ -1,38 +1,45 @@
 {
-  "name": "backend",
+  "name": "assistant-platform-backend",
   "version": "1.0.0",
-  "description": "Backend service for intelligent company website",
-  "main": "src/app.ts",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",
-    "test": "jest",
-    "migrate": "node src/utils/migrate.js",
-    "migrate:analytics": "node run_analytics_migration.js"
+    "migrate": "tsx src/utils/migrate.ts",
+    "self:test:connectors": "tsx scripts/self_test_connectors.ts",
+    "check:logs": "tsx scripts/check_conversation_logs.ts",
+    "test:fetch": "tsx scripts/test_fetch_assistants.ts",
+    "migrate:new": "tsx src/utils/migrateNew.ts",
+    "create-admin": "tsx src/utils/createAdmin.ts",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
   },
   "dependencies": {
-    "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
-    "@types/node": "^20.12.11",
-    "axios": "^1.6.8",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "ioredis": "^5.4.1",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
     "jsonwebtoken": "^9.0.2",
-    "pg": "^8.11.5",
-    "typescript": "^5.4.5"
+    "pg": "^8.11.3",
+    "uuid": "^9.0.1",
+    "zod": "^3.22.4"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
-    "@types/jest": "^29.5.12",
-    "@types/jsonwebtoken": "^9.0.6",
-    "@types/pg": "^8.11.6",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.1.2",
-    "tsx": "^4.10.2"
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jest": "^30.0.0",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/node": "^20.10.5",
+    "@types/pg": "^8.10.9",
+    "@types/supertest": "^6.0.3",
+    "@types/uuid": "^9.0.7",
+    "jest": "^30.2.0",
+    "supertest": "^7.1.4",
+    "ts-jest": "^29.4.6",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
   }
 }
